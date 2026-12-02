@@ -3047,6 +3047,10 @@ const SYMBOLS = 'ABCDEFGHJKLMNPRSTUVWXYZ23456789abdefghkmnrtuy+=#%&@*?'.split(''
 const EMPTY = 65535;
 const FAB = [251,248,241];
 const FAB_CSS = 'rgb(251,248,241)';
+// Contrast of a thread color against the fabric (WCAG ratio). Light threads get an outline on their x's.
+const relLum=([r,g,b])=>{ const f=v=>{ v/=255; return v<=0.03928? v/12.92 : Math.pow((v+0.055)/1.055,2.4); }; return 0.2126*f(r)+0.7152*f(g)+0.0722*f(b); };
+const fabContrast=rgb=>{ const a=relLum(rgb), b=relLum(FAB); return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05); };
+const LOWC=1.6;
 const PRINT_KEY = 'xw:print', DEVICE_NS = 'xw:', LAST_UID_KEY = 'xw:lastUid';
 // Patterns live in a namespace: 'xw:' on this device when signed out, 'xw:u:<uid>:' for a signed-in account.
 let NS = DEVICE_NS;
@@ -3422,7 +3426,7 @@ class ChartView{
     const p=this.p, w=p.w, h=p.h;
     if(!this.bmp||this.bmp.width!==w||this.bmp.height!==h){ this.bmp=document.createElement('canvas'); this.bmp.width=w; this.bmp.height=h; }
     const bx=this.bmp.getContext('2d'), img=bx.createImageData(w,h), d=img.data, hl=this.o.highlight, prog=this.o.progress;
-    const cache=p.palette.map(c=>({f:c.rgb, dim:mix(c.rgb,FAB,.82), dn:mix(c.rgb,FAB,.6), dimdn:mix(c.rgb,FAB,.92)}));
+    const cache=p.palette.map(c=>{ const lo=fabContrast(c.rgb)<LOWC; return {f:c.rgb, dim:mix(c.rgb,FAB,.82), dn: lo ? mix(c.rgb,[42,36,32],.3) : mix(c.rgb,FAB,.6), dimdn:mix(c.rgb,FAB,.92)}; });
     for(let i=0;i<p.grid.length;i++){
       const v=p.grid[i]; let col;
       if(v===EMPTY||p.palette[v].skip) col=FAB;
@@ -3447,6 +3451,7 @@ class ChartView{
         ctx.imageSmoothingEnabled=false; ctx.drawImage(this.bmp,ox,oy,w*s,h*s);
       } else {
         const full=pal.map(c=>css(c.rgb)), dim=pal.map(c=>css(mix(c.rgb,FAB,.82))), ink=pal.map(c=>css(inkOn(c.rgb)));
+        const edge=pal.map(c=>fabContrast(c.rgb)<LOWC ? css(mix(c.rgb,[42,36,32],.5)) : null);
         const showSym = mode!=='color' && s>=12;
         ctx.font=`700 ${Math.round(s*0.58)}px "DM Sans", system-ui, sans-serif`; ctx.textAlign='center'; ctx.textBaseline='middle';
         ctx.lineCap='round'; const lw=Math.max(1.6,s*0.24), m=s*0.22;
@@ -3454,8 +3459,9 @@ class ChartView{
           const i=r*w+c, v=p.grid[i]; if(v===EMPTY) continue; const col=pal[v]; if(col.skip) continue;
           const x=ox+c*s, y=oy+r*s, isDim=hl>=0&&v!==hl;
           if(prog && p.done[i]){
-            ctx.strokeStyle=isDim?dim[v]:full[v]; ctx.lineWidth=lw; ctx.beginPath();
-            ctx.moveTo(x+m,y+m); ctx.lineTo(x+s-m,y+s-m); ctx.moveTo(x+s-m,y+m); ctx.lineTo(x+m,y+s-m); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(x+m,y+m); ctx.lineTo(x+s-m,y+s-m); ctx.moveTo(x+s-m,y+m); ctx.lineTo(x+m,y+s-m);
+            if(edge[v] && !isDim){ ctx.strokeStyle=edge[v]; ctx.lineWidth=lw+Math.max(2,s*0.1); ctx.stroke(); }
+            ctx.strokeStyle=isDim?dim[v]:full[v]; ctx.lineWidth=lw; ctx.stroke();
           } else if(mode==='symbol' && showSym){
             ctx.fillStyle=isDim?'#D6CDBF':'#2A2420'; ctx.fillText(col.sym,x+s/2,y+s/2+0.5);
           } else {
